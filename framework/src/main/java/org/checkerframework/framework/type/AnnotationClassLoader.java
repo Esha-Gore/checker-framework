@@ -1,5 +1,6 @@
 package org.checkerframework.framework.type;
 
+import io.github.classgraph.ClassGraph;
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
@@ -204,8 +205,8 @@ public class AnnotationClassLoader implements Closeable {
    *     null if no jar or directory contains the qual package
    */
   private @Nullable URL getURLFromClasspaths() {
-    // TODO: This method could probably be replaced with
-    // io.github.classgraph.ClassGraph#getClasspathURIs()
+    // Note: getClasspaths() now uses ClassGraph to discover classpaths, which works on Java 8+
+    // including Java 9+ with module support.
 
     // Debug use, uncomment if needed to see all of the classpaths (boot
     // classpath, extension classpath, and classpath)
@@ -403,7 +404,11 @@ public class AnnotationClassLoader implements Closeable {
     URL jarURL = null;
 
     try {
-      jarURL = new URI("jar:file:" + absolutePathToJarFile + "!/").toURL();
+      // Convert file path to URI to properly handle spaces and special characters
+      File jarFile = new File(absolutePathToJarFile);
+      URI fileURI = jarFile.toURI();
+      // Construct jar URL from the properly encoded file URI
+      jarURL = new URI("jar:" + fileURI.toString() + "!/").toURL();
     } catch (URISyntaxException | MalformedURLException e) {
       processingEnv
           .getMessager()
@@ -417,33 +422,29 @@ public class AnnotationClassLoader implements Closeable {
    * Obtains and returns a set of the classpaths from compiler options, system environment
    * variables, and by examining the classloader to see what paths it has access to.
    *
-   * <p>The classpaths will be obtained in the order of:
-   *
-   * <ol>
-   *   <li>extension paths (from java.ext.dirs)
-   *   <li>classpaths (set in {@code CLASSPATH}, or through {@code -classpath} and {@code -cp})
-   *   <li>paths accessible and examined by the classloader
-   * </ol>
-   *
-   * In each of these paths, the order of the paths as specified in the command line options or
-   * environment variables will be the order returned in the set
+   * <p>Uses ClassGraph library to discover classpaths, which works correctly on both Java 8 and
+   * Java 9+. This replaces the previous URLClassLoader-based approach which failed on Java 9+ where
+   * the system classloader is no longer a URLClassLoader.
    *
    * @return an immutable linked hashset of the classpaths
    */
   private Set<String> getClasspaths() {
     Set<String> paths = new LinkedHashSet<>();
 
-    // add all extension paths
-    paths.addAll(SystemUtil.getPathsProperty("java.ext.dirs"));
-
-    // add all paths in CLASSPATH, -cp, and -classpath
-    paths.addAll(SystemUtil.getPathsProperty("java.class.path"));
-
-    // add all paths that are examined by the classloader
-    if (classLoader != null) {
-      URL[] urls = classLoader.getURLs();
-      for (int i = 0; i < urls.length; i++) {
-        paths.add(urls[i].getFile().toString());
+    // Use ClassGraph to get all classpath URIs (works on Java 8+, including Java 9+ with modules)
+    for (URI uri : new ClassGraph().getClasspathURIs()) {
+      if ("file".equals(uri.getScheme())) {
+        // For file:// URIs, convert to File path using the URI directly
+        // This preserves proper handling of spaces and special characters
+        try {
+          paths.add(new File(uri).getAbsolutePath());
+        } catch (IllegalArgumentException e) {
+          // If conversion fails, fall back to URI path
+          paths.add(uri.getPath());
+        }
+      } else {
+        // For non-file URIs (e.g., jrt:// for Java 9+ modules), use the URI string
+        paths.add(uri.toString());
       }
     }
 

@@ -6,9 +6,11 @@ import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.UnaryTree;
 import javax.lang.model.element.ExecutableElement;
 import org.checkerframework.checker.interning.InterningVisitor;
 import org.checkerframework.checker.interning.qual.EqualsMethod;
+import org.checkerframework.checker.signedness.qual.BitPattern;
 import org.checkerframework.checker.signedness.qual.PolySigned;
 import org.checkerframework.checker.signedness.qual.Signed;
 import org.checkerframework.checker.signedness.qual.Unsigned;
@@ -54,6 +56,16 @@ public class SignednessVisitor extends BaseTypeVisitor<SignednessAnnotatedTypeFa
   }
 
   /**
+   * Returns true if an annotated type is annotated as {@link BitPattern}
+   *
+   * @param type the annotated type to be checked
+   * @return true if the annotated type is annotated as {@link BitPattern}
+   */
+  private boolean hasBitPatternAnnotation(AnnotatedTypeMirror type) {
+    return type.hasPrimaryAnnotation(BitPattern.class);
+  }
+
+  /**
    * Enforces the following rules on binary operations involving Unsigned and Signed types:
    *
    * <ul>
@@ -78,6 +90,30 @@ public class SignednessVisitor extends BaseTypeVisitor<SignednessAnnotatedTypeFa
     AnnotatedTypeMirror rightOpType = argTypes.second;
 
     Tree.Kind kind = tree.getKind();
+
+    // Check for forbidden arithmetic operations on bit patterns
+    // Bitwise operations (&, |, ^, ~, <<, >>, >>>) are allowed
+    // Arithmetic operations (+, -, *, /, %) are NOT allowed
+    switch (kind) {
+      case PLUS:
+      case MINUS:
+      case MULTIPLY:
+      case DIVIDE:
+      case REMAINDER:
+        // For PLUS, we need to be careful because it might be string concatenation
+        // String concatenation is checked separately below
+        if (kind != Tree.Kind.PLUS || !TreeUtils.isStringConcatenation(tree)) {
+          if (hasBitPatternAnnotation(leftOpType)) {
+            checker.reportError(leftOp, "operation.bitpattern", kind, leftOpType, rightOpType);
+          } else if (hasBitPatternAnnotation(rightOpType)) {
+            checker.reportError(rightOp, "operation.bitpattern", kind, leftOpType, rightOpType);
+          }
+        }
+        break;
+      default:
+        // Other operations (bitwise, comparisons) are checked separately or allowed
+        break;
+    }
 
     switch (kind) {
       case DIVIDE:
@@ -139,6 +175,10 @@ public class SignednessVisitor extends BaseTypeVisitor<SignednessAnnotatedTypeFa
             checker.reportError(leftOp, "unsigned.concat");
           } else if (!typeHierarchy.isSubtypeShallowEffective(rightOpType, atypeFactory.SIGNED)) {
             checker.reportError(rightOp, "unsigned.concat");
+          }
+          // Check for bit pattern in string concatenation
+          if (hasBitPatternAnnotation(leftOpType) || hasBitPatternAnnotation(rightOpType)) {
+            checker.reportError(tree, "bitpattern.concat");
           }
           break;
         }
@@ -253,6 +293,27 @@ public class SignednessVisitor extends BaseTypeVisitor<SignednessAnnotatedTypeFa
 
     Tree.Kind kind = tree.getKind();
 
+    // Check for forbidden compound assignments on bit patterns
+    // Arithmetic compound assignments (+=, -=, *=, /=, %=) are forbidden
+    // Bitwise compound assignments (&=, |=, ^=, <<=, >>=, >>>=) are allowed
+    switch (kind) {
+      case PLUS_ASSIGNMENT:
+      case MINUS_ASSIGNMENT:
+      case MULTIPLY_ASSIGNMENT:
+      case DIVIDE_ASSIGNMENT:
+      case REMAINDER_ASSIGNMENT:
+        // For PLUS_ASSIGNMENT, need to check if it's string concatenation
+        if (kind != Tree.Kind.PLUS_ASSIGNMENT || !TreeUtils.isStringCompoundConcatenation(tree)) {
+          if (hasBitPatternAnnotation(varType)) {
+            checker.reportError(var, "compound.assignment.bitpattern", kind, varType, exprType);
+          }
+        }
+        break;
+      default:
+        // Bitwise compound assignments are allowed
+        break;
+    }
+
     switch (kind) {
       case DIVIDE_ASSIGNMENT:
       case REMAINDER_ASSIGNMENT:
@@ -328,6 +389,41 @@ public class SignednessVisitor extends BaseTypeVisitor<SignednessAnnotatedTypeFa
         break;
     }
     return super.visitCompoundAssignment(tree, p);
+  }
+
+  /**
+   * Checks unary operations for bit pattern violations.
+   *
+   * <p>Increment and decrement operations (++, --) are forbidden on bit patterns. Bitwise NOT (~)
+   * is allowed.
+   */
+  @Override
+  public Void visitUnary(UnaryTree tree, Void p) {
+    ExpressionTree arg = tree.getExpression();
+    AnnotatedTypeMirror argType = atypeFactory.getAnnotatedType(arg);
+
+    Tree.Kind kind = tree.getKind();
+
+    // Check for forbidden unary operations on bit patterns
+    switch (kind) {
+      case PREFIX_INCREMENT:
+      case PREFIX_DECREMENT:
+      case POSTFIX_INCREMENT:
+      case POSTFIX_DECREMENT:
+        // Increment/decrement are forbidden on bit patterns
+        if (hasBitPatternAnnotation(argType)) {
+          checker.reportError(arg, "unary.bitpattern");
+        }
+        break;
+      case BITWISE_COMPLEMENT:
+        // Bitwise NOT (~) is allowed - no error
+        break;
+      default:
+        // Other unary operations
+        break;
+    }
+
+    return super.visitUnary(tree, p);
   }
 
   @Override

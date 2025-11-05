@@ -1,0 +1,10 @@
+Failures
+
+Cursor’s Hallucinations:
+Cursor was unable to build the checker and repeatedly hallucinated that the code would pass the tests — insisting I should “trust it” despite clear evidence to the contrary.
+
+Claude’s Diagnostic Limitations:
+Claude accurately identified where bugs were located and explained why they were breaking the code, but it often failed to propose how to fix them, even after explicit prompts to do so.
+
+Misguided Initial Debugging:
+I started by asking Claude to summarize Issue #3221, but it mistakenly led me to debug an unrelated issue. I spent significant time investigating that before realizing the real test required a much larger and more complex solution.

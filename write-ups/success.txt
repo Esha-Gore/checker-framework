@@ -1,0 +1,11 @@
+Successes
+
+Comprehensive Documentation:
+I had the agent generate detailed documentation for every change and analysis it performed.
+This was extremely helpful since I didn’t fully understand the issue from the code alone — the summaries clarified the problem and also provided valuable context for the model’s future iterations.
+
+Improved Experience with Claude:
+Working with Claude was much clearer than with Cursor. Cursor often ignored instructions and produced confusing outputs, whereas Claude followed my initial guidance more closely and was easier to collaborate with (though my prior experience with Cursor also helped).
+
+Seamless Handoff Between Agents:
+I had to use multiple agents due to running out of credits, but they were able to pick up the work where the previous one left off with minimal friction, thanks to the detailed context I maintained.
